@@ -6,7 +6,7 @@ ki_coprocessed_joint.py
 Replacement analysis pipeline for the Kangaroo Island platypus conservation-genomics
 manuscript revision (Bino, Hawke, Baring, Gongora).
 
-Implements PLAN_ANALYSIS.md in full.  Runs end-to-end from the raw DArT co-processed
+Runs end-to-end from the raw DArT co-processed
 one-row-per-locus mapping report with no manual steps.
 
   * NO CloneID merge, NO batch-effect call-string filter.  The co-processed
@@ -20,8 +20,14 @@ Dependencies: python3, numpy, pandas ONLY.  No scipy, no sklearn.
   Mann-Whitney U               -> tie-corrected normal approximation
   binomial coefficients        -> math.lgamma
 
-Outputs: work/out/*.{csv,json} and work/out/RESULTS_SUMMARY.md
-Author: analysis pipeline for the 2026 revision.  Seed 42 throughout.
+Inputs are not distributed with the code (README, section 3). Their locations are set by
+environment variables (path block below).
+Outputs: $KI_OUT/*.{csv,json} and $KI_OUT/RESULTS_SUMMARY.md (default: rerun/ beside code/).
+Version 2.0.0 (December 2026): loci with no variation across the 222 analysed individuals are
+removed after the one-SNP-per-CloneID step (KI_DROP_MONO=0 reproduces version 1.0.0), and the
+call-rate sensitivity counts no longer count missing genotypes as alleles. Loci whose allele
+counts differ between the two DArT orders in the Snowy River are removed (KI_DROP_ORDER=0
+keeps them).  Seed 42 throughout.
 """
 import os, sys, csv, json, math, time, hashlib, itertools, collections
 import numpy as np
@@ -32,15 +38,27 @@ SEED = 42
 RNG = np.random.default_rng(SEED)
 np.seterr(divide='ignore', invalid='ignore')
 
-HOME   = os.path.expanduser('~')
-GEN    = os.path.join(HOME, 'mnt', 'Kangaroo Island', 'Genetics')
-MIJ    = os.path.join(GEN, 'mijangos_data')
-WORK   = os.path.join(GEN, 'Revision', 'work')
-OUT    = os.path.join(WORK, 'out')
-FIGD   = os.path.join(WORK, 'fig')
-NEWREP = os.path.join(HOME, 'mnt', 'Platypus - Genomics - General', 'DaRT Data',
-                      'DPla24-9425', 'Report-DPla24-9425',
-                      'Report_DPla24-9425_1_moreOrders_SNP_mapping_2.csv')
+# --- Inputs (not distributed; README section 3) and outputs. Set the environment variables, or put
+#     the files in raw/ beside code/ under the names below.
+ROOT   = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+RAW    = os.environ.get('KI_RAW', os.path.join(ROOT, 'raw'))
+MIJ    = os.environ.get('KI_MIJANGOS', os.path.join(RAW, 'mijangos_data'))   # Mijangos et al. (2022) files
+GEN    = os.environ.get('KI_SUBMITTED', os.path.join(RAW, 'submitted'))      # first-submission outputs
+OUT    = os.environ.get('KI_OUT', os.path.join(ROOT, 'rerun'))
+FIGD   = os.path.join(OUT, 'fig')
+NEWREP = os.environ.get('KI_DART_REPORT',
+                        os.path.join(RAW, 'Report_DPla24-9425_1_moreOrders_SNP_mapping_2.csv'))
+# Loci with no variation across the 222 analysed individuals are removed (version 2.0.0);
+# KI_DROP_MONO=0 reproduces version 1.0.0.
+DROP_MONO = os.environ.get('KI_DROP_MONO', '1') == '1'
+# Sequencing-order screen (version 2.0.0). The Snowy River was sampled in both DArT orders (56
+# animals in DPla19-4171, 34 in DPla24-9425). A locus whose allele counts differ between the two
+# Snowy samples (2 x 2 chi-square, Bonferroni over the loci tested) is an order artefact, not
+# population structure. KI_ORDER_CONTROL lists the report columns of the 34 DPla24-9425 Snowy
+# animals (columns col_index, order, id_report, river); it is not distributed (README section 3).
+# KI_DROP_ORDER=0 skips the screen and gives the 3,473-locus set.
+DROP_ORDER = os.environ.get('KI_DROP_ORDER', '1') == '1'
+ORDER_CTRL = os.environ.get('KI_ORDER_CONTROL', os.path.join(RAW, 'order_control_snowy2024.csv'))
 OLDREP = os.path.join(MIJ, 'Report_DPla19-4171_SNP_mapping_2.csv')
 os.makedirs(OUT, exist_ok=True); os.makedirs(FIGD, exist_ok=True)
 
@@ -127,7 +145,7 @@ def sha256_file(path):
     return h.hexdigest()
 
 # ===========================================================================
-# 1.  PARSE THE CO-PROCESSED REPORT  (PLAN §1.1-1.3)
+# 1.  PARSE THE CO-PROCESSED REPORT
 # ===========================================================================
 log('STEP 1  parsing co-processed DArT report')
 META_COLS = ['AlleleID','CloneID','AlleleSequenceRef','AlleleSequenceSnp','TrimmedSequenceRef',
@@ -193,7 +211,7 @@ check('encoding_orientation_lt_1e-5', max(d0, d1, d2, dcr) < 1e-5,
       round(max(d0, d1, d2, dcr), 12), '< 1e-5')
 
 # ===========================================================================
-# 2.  SAMPLE SET AND POPULATIONS  (PLAN §1.4-1.5)
+# 2.  SAMPLE SET AND POPULATIONS
 # ===========================================================================
 log('STEP 2  sample selection (BY COLUMN INDEX, never by name)')
 ALIAS   = {'V15_1': 'V15a', 'V15_2': 'V15b'}      # RISK 3
@@ -264,12 +282,21 @@ pd.DataFrame({
 }).to_csv(os.path.join(OUT, 'samples_used.csv'), index=False)
 
 Gk = G[:, keep_idx]                                    # RISK 5/6: everything downstream uses 222
+# order-screen control columns (indices into G, all 376 columns)
+SN19_COLS = keep_idx[popk == 'SNOWY']
+if DROP_ORDER:
+    _oc = pd.read_csv(ORDER_CTRL)
+    for _, r in _oc.iterrows():
+        assert order[int(r.col_index)] == 'DPla24-9425' and sample_ids_report[int(r.col_index)] == r.id_report, r
+    SN24_COLS = _oc.col_index.values.astype(int)
+    check('order_control_snowy_34', len(SN24_COLS) == 34 and len(SN19_COLS) == 56,
+          (len(SN19_COLS), len(SN24_COLS)), (56, 34))
 SEX_ARR = np.array([id2sex.get(c, '') if o == 'DPla19-4171' else '' for o, c in zip(order, canon)],
                    dtype=object)
 log(f'  retained {len(keep_idx)} samples; KI={counts["KI"]}')
 
 # ===========================================================================
-# 3.  SCAFFOLD -> CHROMOSOME CROSSWALK AND SEX-CHROMOSOME EXCLUSION  (PLAN §2.5)
+# 3.  SCAFFOLD -> CHROMOSOME CROSSWALK AND SEX-CHROMOSOME EXCLUSION
 # ===========================================================================
 log('STEP 3  scaffold->chromosome crosswalk')
 chrom_tab = pd.read_csv(os.path.join(MIJ, 'chrom_platypus.csv'), encoding='utf-8-sig')
@@ -368,7 +395,7 @@ sex_dd = okMF & (hF > 0.05) & (hM < 0.1 * hF)
 log(f'  sex-linked by crosswalk {n_sex}; data-driven candidates {int(sex_dd.sum())}')
 
 # ===========================================================================
-# 4.  FILTER CASCADE  (PLAN §2)
+# 4.  FILTER CASCADE
 # ===========================================================================
 log('STEP 4  filter cascade')
 RepAvg   = pd.to_numeric(META.RepAvg, errors='coerce').values
@@ -426,9 +453,32 @@ def run_cascade(callrate_thr=1.0, drop_unanchored=False, hwe_mode='per_pop'):
         if k not in best or key > best[k][0]:
             best[k] = (key, j)
     fin = np.zeros(L0, bool); fin[[v[1] for v in best.values()]] = True
+    n_clone = int(fin.sum()); n_mono = 0
+    if DROP_MONO:
+        mono_ref = ((Gk == 0) | (Gk < 0)).all(1)     # every scored genotype homozygous reference
+        mono_alt = ((Gk == 2) | (Gk < 0)).all(1)     # every scored genotype homozygous alternate
+        n_mono = int((fin & (mono_ref | mono_alt)).sum())
+        fin = fin & ~(mono_ref | mono_alt)
+    n_after_mono = int(fin.sum()); order_fail = np.zeros(L0, bool); order_alpha = None
+    if DROP_ORDER:
+        idx_o = np.where(fin)[0]
+        def _alleles(x):
+            sc = x >= 0
+            alt = np.where(sc, x, 0).sum(1).astype(float)
+            return alt, 2.0 * sc.sum(1) - alt
+        a1, a0 = _alleles(G[np.ix_(idx_o, SN19_COLS)]); b1, b0 = _alleles(G[np.ix_(idx_o, SN24_COLS)])
+        nn = a1 + a0 + b1 + b0
+        den = (a1 + a0) * (b1 + b0) * (a1 + b1) * (a0 + b0)
+        x2 = np.where(den > 0, nn * (a1 * b0 - a0 * b1) ** 2 / np.maximum(den, 1e-300), 0.0)
+        order_alpha = 0.05 / len(idx_o)
+        bad = chi2_sf_1df(x2) < order_alpha
+        order_fail[idx_o[bad]] = True
+        fin = fin & ~order_fail
     return dict(mask_prehwe=m, hwe_fail=hwe_fail, mask_final=fin,
                 n_prehwe=int(m.sum()), n_hwe_fail=int(fail.sum()), n_final=int(fin.sum()),
-                alpha=alpha)
+                n_after_clone=n_clone, n_mono_removed=n_mono, alpha=alpha,
+                n_after_mono=n_after_mono, order_fail=order_fail,
+                n_order_removed=int(order_fail.sum()), order_alpha=order_alpha)
 
 casc_pp   = run_cascade(1.0, False, 'per_pop')
 casc_jt   = run_cascade(1.0, False, 'joint')
@@ -448,7 +498,16 @@ steps.append({'name': 'HWE per-population (fail in >=2 of 6 pops, Bonferroni)',
               'standalone': int(L0 - casc_pp['hwe_fail'].sum()),
               'cumulative': int(casc_pp['n_prehwe'] - casc_pp['n_hwe_fail']),
               'removed': casc_pp['n_hwe_fail']})
-steps.append({'name': 'one SNP per CloneID', 'standalone': None, 'cumulative': NL})
+if DROP_MONO:
+    steps.append({'name': 'one SNP per CloneID', 'standalone': None, 'cumulative': casc_pp['n_after_clone']})
+    steps.append({'name': 'polymorphic across the 222 animals', 'standalone': None,
+                  'cumulative': casc_pp['n_after_mono'], 'removed': casc_pp['n_mono_removed']})
+    if DROP_ORDER:
+        steps.append({'name': 'order screen (Snowy River 2019 vs 2024 allele counts, Bonferroni)',
+                      'standalone': None, 'cumulative': NL, 'removed': casc_pp['n_order_removed'],
+                      'alpha': casc_pp['order_alpha']})
+else:
+    steps.append({'name': 'one SNP per CloneID', 'standalone': None, 'cumulative': NL})
 for s in steps:
     log(f"    {s['name']:<52s} cumulative {s['cumulative']}")
 
@@ -457,18 +516,18 @@ check('no_missing_in_final_matrix', int((Gf < 0).sum()) == 0, int((Gf < 0).sum()
 GF = Gf.astype(np.float64)
 
 # ===========================================================================
-# 5.  CORE POPULATION-GENETIC ESTIMATORS  (PLAN §3.1-3.3, §3.9, §4)
+# 5.  CORE POPULATION-GENETIC ESTIMATORS
 # ===========================================================================
-# NOTE ON A CORRECTION TO PLAN_ANALYSIS.md §3.3
-# ---------------------------------------------
-# The plan writes the single-population Weir & Cockerham within-individual component as
+# NOTE ON THE SINGLE-POPULATION WEIR & COCKERHAM COMPONENT
+# --------------------------------------------------------
+# Written as
 #     b = (n/(n-1)) * [ p q - ((n-1)/n)(Ho/2) - Ho/4 ]
 # Expanding, that is (n/(n-1))pq - Ho(3n-2)/(4(n-1)).  Substituting Hardy-Weinberg
 # proportions (Ho = 2pq) gives F_IS = (2-n)/n, i.e. -0.89 at n = 19, which is impossible.
 # Weir & Cockerham (1984) eqn 2 with r = 1 (so s^2 = 0, p_bar = p, h_bar = Ho) is
 #     b = (n/(n-1)) * [ p q - ((2n-1)/(4n)) Ho ] ,   c = Ho/2
 # which returns F_IS = 1/(2n-1) under exact Hardy-Weinberg proportions, as it should.
-# The published estimator is used here; the plan's expression contains an algebraic slip.
+# The published estimator is used here.
 LOG_CACHE = {}
 def _lgtab(N):
     if N not in LOG_CACHE:
@@ -529,6 +588,11 @@ POP_COLS = {p: np.where(popk == p)[0] for p in POPS_ORDER}
 MAINLAND_COLS = np.where(popk != 'KI')[0]
 KI_COLS = POP_COLS['KI']
 BIG_POPS = [p for p in POPS_ORDER if len(POP_COLS[p]) >= 19]
+# Matched-n references use every mainland population with n > 8. With the order screen off
+# (KI_DROP_ORDER=0) the six populations with n >= 19 are used, as for 3,473 loci.
+MATCH_POPS = ([p for p in POPS_ORDER if p != 'KI' and len(POP_COLS[p]) > 8] if DROP_ORDER else BIG_POPS)
+SFS_POPS = (MATCH_POPS if DROP_ORDER else ['OVENS', 'SNOWY', 'THREDBO', 'TENTERFIELD'])
+MATCH_LABEL = ('the eight mainland populations with n > 8' if DROP_ORDER else 'the six populations with n >= 19')
 
 ST = {p: locus_stats(Gf[:, POP_COLS[p]]) for p in POPS_ORDER}
 ST_MAIN = locus_stats(Gf[:, MAINLAND_COLS])
@@ -612,7 +676,7 @@ log(f'  sensitivity: joint-HWE set {len(FIN_JT)} loci; drop-unanchored set {len(
     f'(max He shift {max_he_shift:.5f})')
 
 # ===========================================================================
-# 6.  PER-INDIVIDUAL HETEROZYGOSITY AND INBREEDING  (PLAN §3.4-3.5; Reviewer 2)
+# 6.  PER-INDIVIDUAL HETEROZYGOSITY AND INBREEDING
 # ===========================================================================
 log('STEP 6  per-individual Ho and inbreeding F')
 def individual_F(dose_i8, p_ref, n_ref, nboot=1000, rng=None):
@@ -665,7 +729,7 @@ IND['F_grm_mainland'] = rm['F_grm']; IND['F_uni_mainland_lo95'] = rm['F_uni_lo']
 IND['F_uni_mainland_hi95'] = rm['F_uni_hi']; IND['n_loci_F_mainland'] = rm['L']
 
 # ===========================================================================
-# 7.  PAIRWISE KINSHIP, Yang et al. (2010)  (PLAN §3.6; Reviewer 2)
+# 7.  PAIRWISE KINSHIP, Yang et al. (2010)
 # ===========================================================================
 log('STEP 7  pairwise kinship')
 def kinship_matrix(dose_i8, p_ref):
@@ -716,11 +780,11 @@ EMP_NULL = dict(pops=BIG_POPS, n_pairs=int(len(null_vals)), mean=float(null_vals
                 p999=float(np.percentile(null_vals, 99.9)), max=float(null_vals.max()))
 
 # matched n = 8 mainland null for kinship AND individual F
-log('  matched n=8 mainland nulls (200 draws x 6 populations)')
+log(f'  matched n=8 mainland nulls (200 draws x {len(MATCH_POPS)} populations)')
 rng8 = np.random.default_rng(SEED)
 m8_kin, m8_funi, m8_fhom, m8_fgrm = [], [], [], []
 M8_BY_POP = {}
-for p in BIG_POPS:
+for p in MATCH_POPS:
     cols = POP_COLS[p]; kk, ff = [], []
     for _ in range(200):
         sub = rng8.choice(cols, 8, replace=False)
@@ -736,7 +800,7 @@ for p in BIG_POPS:
                         kin_max=float(np.max(kk)), F_uni_mean=float(np.mean(ff)),
                         F_uni_p05=float(np.percentile(ff, 5)), F_uni_p95=float(np.percentile(ff, 95)))
 m8_kin = np.asarray(m8_kin); m8_funi = np.asarray(m8_funi)
-MATCHED8 = dict(reps=200, pops=BIG_POPS,
+MATCHED8 = dict(reps=200, pops=MATCH_POPS,
     kinship=dict(n=int(len(m8_kin)), mean=float(m8_kin.mean()), sd=float(m8_kin.std(ddof=1)),
                  p05=float(np.percentile(m8_kin, 5)), p50=float(np.percentile(m8_kin, 50)),
                  p95=float(np.percentile(m8_kin, 95)), p99=float(np.percentile(m8_kin, 99)),
@@ -770,7 +834,7 @@ log(f"  KI kinship mean={KI_KIN['mean']:+.4f} max={KI_KIN['max']:+.4f}; "
     f"matched-n8 mainland null p95={MATCHED8['kinship']['p95']:+.4f} max={MATCHED8['kinship']['max']:+.4f}")
 
 # ===========================================================================
-# 8.  PAIRWISE F_ST — Weir & Cockerham (1984) theta, plus G_ST and G''_ST  (PLAN §3.7)
+# 8.  PAIRWISE F_ST — Weir & Cockerham (1984) theta, plus G_ST and G''_ST
 # ===========================================================================
 log('STEP 8  pairwise Fst (11x11) with 1000-replicate bootstrap over loci')
 def wc_components(s1, s2):
@@ -845,7 +909,7 @@ FST_SUMMARY = dict(KI_min=float(ki_fst.Fst_WC.min()), KI_min_pop=str(ki_fst.iloc
                    mainland_mainland_max=float(ml_pairs.Fst_WC.max()))
 
 # ===========================================================================
-# 9.  PCA — Patterson normalisation, SVD  (PLAN §3.8; Reviewer 2's overlap objection)
+# 9.  PCA — Patterson normalisation, SVD
 # ===========================================================================
 log('STEP 9  PCA')
 pj_ = ST_JOINT['p']; qj_ = 1.0 - pj_
@@ -901,7 +965,7 @@ json.dump({'n_loci': NL, 'n_samples': 222, 'normalisation': 'Patterson/Price (ce
           open(os.path.join(OUT, 'pca_eigen.json'), 'w'), indent=1, default=float)
 
 # ===========================================================================
-# 10.  RAREFACTION / SUBSAMPLING TO MATCHED n  (PLAN §3.9, §4.2)
+# 10.  RAREFACTION / SUBSAMPLING TO MATCHED n
 # ===========================================================================
 log('STEP 10  rarefaction (200 draws at n = 5, 8, 10, 15, 20)')
 RAR = {'seed': SEED, 'reps': 200, 'levels': [5, 8, 10, 15, 20],
@@ -912,7 +976,7 @@ RAR = {'seed': SEED, 'reps': 200, 'levels': [5, 8, 10, 15, 20],
        'by_pop': {}}
 rngr = np.random.default_rng(SEED)
 SUB8_SPECTRA = {}
-for p in BIG_POPS:
+for p in MATCH_POPS:
     cols = POP_COLS[p]
     entry = {'n_full': len(cols),
              'full': {'Ho': DIVJ[p]['Ho'], 'He': DIVJ[p]['He_unbiased'], 'Fis': DIVJ[p]['Fis_WC'],
@@ -948,21 +1012,21 @@ for p in BIG_POPS:
     RAR['by_pop'][p] = entry
 json.dump(RAR, open(os.path.join(OUT, 'rarefaction.json'), 'w'), indent=1, default=float)
 
-# ---- proportion polymorphic, matched n = 8 (PLAN §4)
+# ---- proportion polymorphic, matched n = 8
 POLY_MATCH = {'n_loci_final': NL,
               'KI': {'n': 8, 'n_polymorphic': DIVJ['KI']['n_polymorphic'],
                      'prop': DIVJ['KI']['prop_polymorphic']},
               'all_populations_full_n': {p: {'n': DIVJ[p]['n'], 'n_polymorphic': DIVJ[p]['n_polymorphic'],
                                              'prop': DIVJ[p]['prop_polymorphic']} for p in POPS_ORDER},
               'mainland_at_n8': {}}
-for p in BIG_POPS:
+for p in MATCH_POPS:
     e = RAR['by_pop'][p]['n8']
     POLY_MATCH['mainland_at_n8'][p] = {
         'n_poly_mean': e['n_poly_mean'], 'n_poly_sd': e['n_poly_sd'],
         'prop_mean': e['n_poly_mean'] / NL,
         'KI_pct_of_this': 100 * DIVJ['KI']['n_polymorphic'] / e['n_poly_mean'],
         'KI_deficit_pct': 100 * (1 - DIVJ['KI']['n_polymorphic'] / e['n_poly_mean'])}
-m8 = float(np.mean([POLY_MATCH['mainland_at_n8'][p]['n_poly_mean'] for p in BIG_POPS]))
+m8 = float(np.mean([POLY_MATCH['mainland_at_n8'][p]['n_poly_mean'] for p in MATCH_POPS]))
 POLY_MATCH['mainland_mean_n_poly_at_n8'] = m8
 POLY_MATCH['KI_pct_of_mainland_mean_at_n8'] = 100 * DIVJ['KI']['n_polymorphic'] / m8
 POLY_MATCH['KI_deficit_vs_mainland_mean_at_n8_pct'] = 100 * (1 - DIVJ['KI']['n_polymorphic'] / m8)
@@ -971,9 +1035,9 @@ log(f"  polymorphic: KI {DIVJ['KI']['n_polymorphic']}/{NL} = {100*DIVJ['KI']['pr
     f"mainland at n=8 mean {m8:.0f} -> KI deficit {POLY_MATCH['KI_deficit_vs_mainland_mean_at_n8_pct']:.1f}%")
 
 # ===========================================================================
-# 11.  OLD-vs-NEW BIAS DIAGNOSTIC (Reviewer 1)  (PLAN §5)
+# 11.  OLD-vs-NEW BIAS DIAGNOSTIC
 # ===========================================================================
-log('STEP 11  Reviewer-1 bias diagnostic: what the CloneID rule lost')
+log('STEP 11  bias diagnostic: what the CloneID rule lost')
 new_clone_snp = {}
 SNPcol = META.SNP.astype(str).values
 for j in range(L0):
@@ -1050,7 +1114,7 @@ log(f"  He KI all={SS_ALL['KI']['He']:.4f} retained-subset={SS_RET['KI']['He']:.
     f"lost-subset={SS_LOST['KI']['He']:.4f}")
 
 # ===========================================================================
-# 12.  FOLDED SITE FREQUENCY SPECTRA, KI vs RAREFIED MAINLAND  (PLAN §6)
+# 12.  FOLDED SITE FREQUENCY SPECTRA, KI vs RAREFIED MAINLAND
 # ===========================================================================
 log('STEP 12  folded SFS with sample-size-matched mainland reference')
 def folded(s, n):
@@ -1073,7 +1137,7 @@ SFS['OVENS_full'] = {'n': 19, 'gene_copies': 38, 'n_polymorphic': int(len(mac_ov
                      'note': 'reported for continuity with the submitted analysis ONLY; '
                              'not a valid comparator for KI because n differs'}
 rng_s = np.random.default_rng(SEED)
-for p in ['OVENS', 'SNOWY', 'THREDBO', 'TENTERFIELD']:
+for p in SFS_POPS:
     cols = POP_COLS[p]
     means, npolys, props, Ds = [], [], [], []
     for _ in range(200):
@@ -1096,7 +1160,7 @@ for p in ['OVENS', 'SNOWY', 'THREDBO', 'TENTERFIELD']:
         'empirical_p_mean_maf_ge_KI': float((means >= maf_KI.mean()).mean())}
     if p == 'OVENS':
         OV8_MEANS = means
-# D. KI on the old-CloneID-retained subset (the direct test of Reviewer 1's hypothesis)
+# D. KI on the old-CloneID-retained subset
 s_ki_old = locus_stats(Gk[np.ix_(IDX_RET, KI_COLS)])
 mac_kio, maf_kio = folded(s_ki_old, 8)
 cls_kio = np.bincount(mac_kio, minlength=9)[1:9]
@@ -1133,15 +1197,14 @@ SFS['tests']['KI_all_vs_KI_old_subset'] = {'KS_D': D3, 'KS_p': p3, 'MW_z': z3, '
 SFS['submitted_values_for_reference'] = {'KI_mean_folded_maf': 0.248, 'KI_n_polymorphic': 472,
     'OVENS_mean_folded_maf': 0.175, 'OVENS_n_polymorphic': 788, 'KS_D': 0.35,
     'source': 'MS_submitted.md / bottleneck_diagnostics.json'}
-env_lo = min(SFS[f'{p}_rarefied_n8']['mean_folded_maf'] for p in ['OVENS','SNOWY','THREDBO','TENTERFIELD'])
-env_hi = max(SFS[f'{p}_rarefied_n8']['mean_folded_maf'] for p in ['OVENS','SNOWY','THREDBO','TENTERFIELD'])
+env_lo = min(SFS[f'{p}_rarefied_n8']['mean_folded_maf'] for p in SFS_POPS)
+env_hi = max(SFS[f'{p}_rarefied_n8']['mean_folded_maf'] for p in SFS_POPS)
 SFS['mainland_n8_envelope_mean_folded_maf'] = [env_lo, env_hi]
 _merge_shift = float(maf_kio.mean() - maf_KI.mean())
 _ss_pct = SFS['tests']['KI_vs_OVENS_n8_PRIMARY']['pct_of_legacy_gap_that_is_sample_size_artefact']
 _merge_clause = (
     f"Restricting KI to the loci the old CloneID rule would have kept changes its mean folded MAF by only "
-    f"{_merge_shift:+.4f} (to {maf_kio.mean():.3f}), so the merge itself did NOT create the shape: "
-    f"Reviewer 1's specific mechanism is not supported."
+    f"{_merge_shift:+.4f} (to {maf_kio.mean():.3f}), so the merge itself did not create the shape."
     if abs(_merge_shift) < 0.01 else
     f"Restricting KI to the loci the old CloneID rule would have kept moves its mean folded MAF to "
     f"{maf_kio.mean():.3f} ({_merge_shift:+.4f}), so part of the published intermediate-frequency excess "
@@ -1151,7 +1214,7 @@ SFS['sample_size_artefact_pct_of_published_gap'] = _ss_pct
 SFS['verdict'] = (
     f"On the co-processed data KI's mean folded MAF is {maf_KI.mean():.3f} over {len(mac_KI)} polymorphic "
     f"loci (submitted: 0.248 over 472), and the folded spectrum is close to monotonically decreasing rather "
-    f"than intermediate-peaked. {_merge_clause} What DOES explain roughly half of the published KI-Ovens "
+    f"than intermediate-peaked. {_merge_clause} What does explain roughly half of the published KI-Ovens "
     f"difference is unmatched sample size: rarefying Ovens to n = 8 raises its mean folded MAF from "
     f"{maf_ov.mean():.3f} to {SFS['OVENS_rarefied_n8']['mean_folded_maf']:.3f}, removing {_ss_pct:.0f}% of "
     f"the published gap. A residual excess of intermediate-frequency variants in KI remains "
@@ -1163,7 +1226,7 @@ log(f"  KI mean folded MAF {maf_KI.mean():.4f}; OVENS full {maf_ov.mean():.4f}; 
     f"OVENS n=8 {SFS['OVENS_rarefied_n8']['mean_folded_maf']:.4f}; KI-on-old-subset {maf_kio.mean():.4f}")
 
 # ===========================================================================
-# 13.  MAF / MAC SENSITIVITY  (PLAN §3.11)
+# 13.  MAF / MAC SENSITIVITY
 # ===========================================================================
 log('STEP 13  MAF/MAC sensitivity')
 mac_joint = np.minimum(ST_JOINT['alt_count'], 2 * 222 - ST_JOINT['alt_count'])
@@ -1191,7 +1254,7 @@ for name, msk in SCEN.items():
 json.dump(MAFSENS, open(os.path.join(OUT, 'maf_sensitivity.json'), 'w'), indent=1, default=float)
 
 # ===========================================================================
-# 14.  LOCUS-CLASS RECOVERY TABLE (Reviewer 1's specific technical objection)
+# 14.  LOCUS-CLASS RECOVERY TABLE
 # ===========================================================================
 log('STEP 14  locus-class recovery table')
 col_4171 = np.array([j for j in range(NS) if order[j] == 'DPla19-4171'])
@@ -1255,6 +1318,7 @@ LOCI = pd.DataFrame({
     'pass_blast': pass_bla.astype(int), 'pass_autosome': pass_auto.astype(int),
     'pass_callrate': pass_cr.astype(int),
     'pass_hwe': (~casc_pp['hwe_fail']).astype(int),
+    'pass_order': (~casc_pp['order_fail']).astype(int),
     'pass_secondary': FINAL_MASK.astype(int),
     'retained': FINAL_MASK.astype(int),
     'retained_by_old_cloneid_rule': retained_by_old.astype(int),
@@ -1268,9 +1332,19 @@ LOCI.to_csv(os.path.join(OUT, 'loci_final.csv'), index=False)
 CR_SENS = {}
 for thr in [1.00, 0.99, 0.98, 0.95, 0.90]:
     c = run_cascade(thr, False, 'per_pop')
-    s = locus_stats(Gk[np.where(c['mask_final'])[0]])
+    # Version 2.0.0 fix: below call rate 1.0 the matrix has missing genotypes (coded -1). The
+    # September code passed them to locus_stats, which counted -1 as an allele dose, so the
+    # 'polymorphic' counts at 0.99-0.90 were wrong. Count alleles over scored genotypes only.
+    sub = Gk[np.where(c['mask_final'])[0]]
+    scored = sub >= 0
+    p_sc = np.where(scored, sub, 0).sum(1) / (2.0 * np.maximum(scored.sum(1), 1))
     CR_SENS[f'{thr:.2f}'] = {'final_loci': c['n_final'],
-                             'polymorphic': int(((s['p'] > 0) & (s['p'] < 1)).sum())}
+                             'polymorphic': int(((p_sc > 0) & (p_sc < 1)).sum())}
+    # Keep each threshold's locus set, in a separate file, so that sensitivity_checks.py can
+    # recompute the ratios on it. No other output is affected.
+    CR_SETS = globals().setdefault('CR_SETS', {})
+    CR_SETS[f'{thr:.2f}'] = [str(a) for a in META.AlleleID.values[c['mask_final']]]
+json.dump(CR_SETS, open(os.path.join(OUT, 'callrate_sensitivity_loci.json'), 'w'))
 CASCADE = {
  'input_loci': L0, 'input_samples': NS, 'samples_retained': 222,
  'sample_selection': {'rule': 'by COLUMN INDEX on (order, id); never by ID alone',
@@ -1297,6 +1371,12 @@ CASCADE = {
          'sensitivity_joint_bonferroni_removed': casc_jt['n_hwe_fail'],
          'sensitivity_joint_final_loci': casc_jt['n_final']},
  'secondary_rule': 'max CallRate, then max AvgPIC, then lowest row index',
+ 'order_screen': {'applied': DROP_ORDER, 'control': 'Snowy River, 56 animals DPla19-4171 vs 34 DPla24-9425',
+                  'test': '2 x 2 allele-count chi-square, Bonferroni over loci tested',
+                  'removed': casc_pp['n_order_removed'], 'alpha': casc_pp['order_alpha'],
+                  'removed_alleleids': [str(a) for a in META.AlleleID.values[casc_pp['order_fail']]],
+                  'sensitivity_joint_removed': casc_jt['n_order_removed'],
+                  'sensitivity_drop_unanchored_removed': casc_drop['n_order_removed']},
  'final_loci': NL,
  'final_loci_polymorphic': int(((ST_JOINT['p'] > 0) & (ST_JOINT['p'] < 1)).sum()),
  'final_loci_monomorphic_in_222': int(((ST_JOINT['p'] == 0) | (ST_JOINT['p'] == 1)).sum()),
@@ -1394,13 +1474,13 @@ IND_SUMMARY = {
   'matched_n8_null': MATCHED8['F_uni']}
 SUMMARY = {
  'provenance': {
-   'script': os.path.abspath(__file__), 'script_sha256': sha256_file(os.path.abspath(__file__)),
-   'input_report': NEWREP, 'input_report_bytes': os.path.getsize(NEWREP),
+   'script': os.path.basename(__file__), 'script_sha256': sha256_file(os.path.abspath(__file__)),
+   'input_report': os.path.basename(NEWREP), 'input_report_bytes': os.path.getsize(NEWREP),
    'input_report_mtime': time.strftime('%Y-%m-%dT%H:%M:%S', time.localtime(os.path.getmtime(NEWREP))),
    'input_report_sha256': sha256_file(NEWREP),
    'old_report_used_for': ['scaffold->chromosome crosswalk (metadata only)',
                            'old-vs-new CloneID bias diagnostic (metadata only)'],
-   'old_report': OLDREP,
+   'old_report': os.path.basename(OLDREP),
    'numpy': np.__version__, 'pandas': pd.__version__, 'python': sys.version.split()[0],
    'seed': SEED, 'run_timestamp': time.strftime('%Y-%m-%dT%H:%M:%S'),
    'runtime_seconds': round(time.time() - T0, 1)},
@@ -1444,10 +1524,10 @@ A('Source: DArT **co-processed** one-row-per-locus mapping report '
   '`Report_DPla24-9425_1_moreOrders_SNP_mapping_2.csv` (22,054 loci x 376 samples, both DArT orders '
   'called in a single pipeline run).  **No CloneID merge and no batch-effect call-string filter are '
   'applied anywhere in this pipeline.**\n')
-A(f'> All {len(ASSERTIONS)} hard assertions specified in the analysis plan passed; values are in '
+A(f'> All {len(ASSERTIONS)} hard assertions passed; values are in '
   f'`assertions.json` and in section 13 below.\n')
 
-A('\n## 1. Filter cascade (supplementary Table S1)\n')
+A('\n## 1. Filter cascade (supplementary Table S2)\n')
 A('| # | Filter | Loci passing (standalone) | Loci remaining (cumulative) |')
 A('|---|---|---|---|')
 for i, s in enumerate(steps):
@@ -1468,7 +1548,7 @@ A(f"Sex-chromosome exclusion removed **{n_sex:,} loci ({100*n_sex/L0:.1f}%)** vi
   f"{100*agree:.2f}% locus-level agreement with the old report's direct annotation).\n")
 A('Sensitivities: ')
 A(f"- HWE form — per-population (primary, {casc_pp['n_hwe_fail']} loci removed) gives {NL:,} loci; "
-  f"the joint-sample Bonferroni form quoted in the submitted Methods removes "
+  f"the joint-sample Bonferroni form (used in the first submission) removes "
   f"{casc_jt['n_hwe_fail']} and gives {casc_jt['n_final']:,}.")
 A(f"- Unanchored scaffolds — dropping the {unanchored_loci} loci on scaffolds with no crosswalk anchor "
   f"gives {casc_drop['n_final']:,} loci and shifts no population H_E by more than {max_he_shift:.5f}.")
@@ -1500,16 +1580,15 @@ A(f"- KI A_r(16) = {f(DIVJ['KI']['Ar_g16'])} = {RATIOS['KI_pct_of_mainland_mean_
 A(f"- KI is the lowest of the eleven populations for H_E ({RATIOS['KI_is_lowest_He']}), "
   f"H_O ({RATIOS['KI_is_lowest_Ho']}) and A_r(16) ({RATIOS['KI_is_lowest_Ar16']}).\n")
 
-A('> **Absolute H_E is not comparable to Mijangos et al. (2022) Table 1 and the submitted cross-check '
-  'must be deleted.**  The mainland mean here is '
+A('> **Absolute H_E is not comparable to Mijangos et al. (2022) Table 1.**  The mainland mean here is '
   f"{f(MAINLAND_MEAN_HE)} against the published {0.140:.3f} "
   f"({OLD_NEW_RATIOS['discrepancy_vs_mijangos_published_He_pct']:+.1f}%). "
   'The co-processed panel is ascertained across all 376 samples and retains loci that are monomorphic '
   'within the Mijangos 218, which neither the Mijangos-only report nor the CloneID intersection ever '
-  'contained. This is expected and is not a bug; every KI-versus-mainland claim below is made in '
+  'contained. This is expected; every KI-versus-mainland claim below is made in '
   'relative terms.\n')
 
-A('\n## 3. Reviewer 1 — what the CloneID-matching approach lost, and in which direction\n')
+A('\n## 3. What the CloneID-matching approach lost, and in which direction\n')
 A(f"Old rule reconstructed exactly: keep a CloneID iff it is present in both reports **and** the two SNP "
   f"call strings match ({len(shared_clones):,} shared CloneIDs, {len(match_clones):,} with matching call "
   f"strings).  Applied to the {NL:,} final loci:\n")
@@ -1538,7 +1617,7 @@ for p in POPS_ORDER:
     d = OLDNEW['by_population'][p]
     A(f"| {p} | {f(d['all_final']['He'])} | {f(d['retained_by_old']['He'])} | {f(d['lost_by_old']['He'])} | "
       f"{d['He_inflation_pct']:+.1f}% |")
-A('\n**Submitted versus recomputed, per population (supplementary Table S2; full file '
+A('\n**Submitted versus recomputed, per population (full file '
   '`TableS_old_vs_new.csv`):**\n')
 A('| Population | n | H_O submitted | H_O new | H_E submitted | H_E new | ΔH_E % | F_IS submitted | '
   'F_IS new (W&C) | Polymorphic submitted | Polymorphic new | A_r(16) submitted | A_r(16) new |')
@@ -1560,7 +1639,7 @@ A(f"- **The relative conclusion survives:** KI:mainland-mean H_E "
   f"{OLD_NEW_RATIOS['KI_pct_of_OVENS_He_old']:.1f}% -> "
   f"{OLD_NEW_RATIOS['KI_pct_of_OVENS_He_new']:.1f}%; KI remains the lowest of the eleven populations.\n")
 
-A('\n## 4. Locus-class recovery — Reviewer 1\'s technical objection\n')
+A('\n## 4. Locus-class recovery\n')
 A('| Locus class | Input panel (22,054) | Final filtered set | Of the final set, would have been dropped '
   'by the CloneID rule |')
 A('|---|---|---|---|')
@@ -1581,7 +1660,7 @@ A('\nBecause both DArT orders were called in one pipeline run, loci that are mon
   'and loci that are fixed differences between KI and the mainland are present in the matrix and are '
   'retained. The CloneID rule discarded a large share of exactly these classes.\n')
 
-A('\n## 5. Pairwise differentiation — F_ST (NEW)\n')
+A('\n## 5. Pairwise differentiation — F_ST\n')
 A('| Comparison | F_ST (W&C) | 95% bootstrap CI | G_ST (Nei) | G"_ST (Hedrick) |')
 A('|---|---|---|---|---|')
 for _, r in ki_fst.iterrows():
@@ -1603,7 +1682,7 @@ A('|---|' + '---|' * 11)
 for pi in POPS_ORDER:
     A(f"| **{pi}** | " + ' | '.join('—' if pi == pj else f'{FSTM.loc[pi, pj]:.3f}' for pj in POPS_ORDER) + ' |')
 
-A('\n## 6. PCA — honest answer to the reviewer\'s overlap objection\n')
+A('\n## 6. PCA — separation of KI from the mainland, axis by axis\n')
 A(f"Patterson/Price normalisation, SVD on {NL:,} loci x 222 individuals, zero missing data. "
   f"PC1 {varpct[0]:.2f}%, PC2 {varpct[1]:.2f}%, PC3 {varpct[2]:.2f}%, PC4 {varpct[3]:.2f}% of variance.\n")
 A('| Axis | % variance | KI range | Mainland range | Fully separated? | KI individuals inside the '
@@ -1618,7 +1697,7 @@ for k in range(4):
       f"{o['n_KI_inside_mainland_range']} of 8 ({names}) |")
 sep_axes = [f'PC{k+1}' for k in range(4) if PCA_OVERLAP[f'PC{k+1}']['fully_separated']]
 non_axes = [f'PC{k+1}' for k in range(4) if not PCA_OVERLAP[f'PC{k+1}']['fully_separated']]
-A(f"\n**Statement for the manuscript.** KI is completely separated from all 214 mainland individuals on "
+A(f"\n**Summary.** KI is completely separated from all 214 mainland individuals on "
   f"{', '.join(sep_axes) if sep_axes else 'no single axis'}"
   + (f" (on {sep_axes[0]} the KI minimum is {PCA_OVERLAP[sep_axes[0]]['KI_range'][0]:+.2f} against a "
      f"mainland maximum of {PCA_OVERLAP[sep_axes[0]]['mainland_range'][1]:+.2f}, a gap of "
@@ -1632,9 +1711,7 @@ A(f"\n**Statement for the manuscript.** KI is completely separated from all 214 
   "animals are to each other.\n" if PCA_OVERLAP['PC1xPC2']['KI_cluster_separated'] else
   ", although the cluster is wider than its separation from the nearest mainland individual.\n"))
 A('Because PC1 is dominated by the mainland Border-versus-Snowy contrast, the axis that isolates KI is '
-  'PC2, not PC1. The figure must therefore be drawn and described as PC1 x PC2 with KI separated on PC2; '
-  'the submitted claim that KI forms "a discrete cluster well removed" from the mainland should be '
-  'replaced by this explicit, axis-by-axis statement. No KI individual falls inside the mainland spread '
+  'PC2, not PC1. No KI individual falls inside the mainland spread '
   'on ' + (', '.join(sep_axes) if sep_axes else 'any axis') + '.\n')
 A('Population means on the first four axes:\n')
 A('| Population | PC1 | PC2 | PC3 | PC4 |')
@@ -1643,7 +1720,7 @@ for p in POPS_ORDER:
     m = POP_PC_MEANS[p]
     A(f"| {p} | {m['PC1']:+.2f} | {m['PC2']:+.2f} | {m['PC3']:+.2f} | {m['PC4']:+.2f} |")
 
-A('\n## 7. Individual-level heterozygosity and inbreeding (Reviewer 2)\n')
+A('\n## 7. Individual-level heterozygosity and inbreeding\n')
 A('| Sample | H_O | F_HOM (KI frame) | F_UNI (KI frame) | F_GRM (KI frame) | F_UNI 95% CI (KI frame) | '
   'F_HOM (mainland frame) | F_UNI (mainland frame) | F_GRM (mainland frame) |')
 A('|---|---|---|---|---|---|---|---|---|')
@@ -1666,7 +1743,7 @@ A(f"- Per-individual H_O: KI {IND_SUMMARY['KI_Ho_range'][0]:.4f}–{IND_SUMMARY[
   f"{IND_SUMMARY['n_mainland_below_KI_max']} of the 214 mainland animals have a lower H_O than the "
   f"highest KI animal and {IND_SUMMARY['n_KI_below_all_mainland_Ho']} KI animal(s) fall below the "
   f"mainland minimum. The KI deficit is a shift in the whole distribution, not a set of individually "
-  f"exceptional animals — state it that way.")
+  f"exceptional animals.")
 A(f"- In the **mainland reference frame** (the frame that puts all 222 animals on a common scale) the KI "
   f"animals have F_UNI {IND_SUMMARY['KI_F_uni_mainland_range'][0]:+.3f} to "
   f"{IND_SUMMARY['KI_F_uni_mainland_range'][1]:+.3f} (mean {IND_SUMMARY['KI_F_uni_mainland_mean']:+.3f}) "
@@ -1675,16 +1752,16 @@ A(f"- In the **mainland reference frame** (the frame that puts all 222 animals o
   f"{IND_SUMMARY['n_KI_above_mainland_max_F_uni']} of 8 exceed the highest mainland value.")
 A(f"- F_GRM (F-hat-1) is the most rare-allele-sensitive of the three estimators and inflates strongly "
   f"when evaluated in a foreign reference frame; the mainland-frame F_GRM values above should be read as "
-  f"a rank ordering, not as an absolute inbreeding coefficient. F_HOM and F_UNI are the ones to quote.")
+  f"a rank ordering, not as an absolute inbreeding coefficient.")
 A(f"- In the **KI reference frame** the same animals have F_UNI "
   f"{IND_SUMMARY['KI_F_uni_ownpop_range'][0]:+.3f} to {IND_SUMMARY['KI_F_uni_ownpop_range'][1]:+.3f}. "
   f"Within-sample frequencies force this mean towards zero by construction, so own-frame values describe "
   f"variation *among* the eight animals, not their absolute level; the matched n = 8 mainland null for "
   f"F_UNI is {MATCHED8['F_uni']['mean']:+.3f} "
   f"({MATCHED8['F_uni']['p05']:+.3f} to {MATCHED8['F_uni']['p95']:+.3f}, 5th–95th percentile over "
-  f"{MATCHED8['reps']} draws from each of the six populations with n >= 19).\n")
+  f"{MATCHED8['reps']} draws from each of {MATCH_LABEL}).\n")
 
-A('\n## 8. Pairwise kinship among the eight KI individuals (Reviewer 2)\n')
+A('\n## 8. Pairwise kinship among the eight KI individuals\n')
 A('Yang et al. (2010) genomic relationship, on the **relatedness** scale (unrelated ~0, full sibs and '
   'parent–offspring ~0.5); halve for the kinship coefficient. KI values use KI allele frequencies.\n')
 A('| | ' + ' | '.join(KI_KIN['labels']) + ' |')
@@ -1693,7 +1770,7 @@ for i, lb in enumerate(KI_KIN['labels']):
     A(f"| **{lb}** | " + ' | '.join('—' if i == j else f"{KI_KIN['matrix'][i][j]:+.3f}"
                                     for j in range(8)) + ' |')
 A(f"\n- KI: 28 pairs, mean {KI_KIN['mean']:+.4f}, range {KI_KIN['min']:+.4f} to {KI_KIN['max']:+.4f}.")
-A(f"- Matched n = 8 mainland null (200 draws from each of {', '.join(BIG_POPS)}; "
+A(f"- Matched n = 8 mainland null (200 draws from each of {', '.join(MATCH_POPS)}; "
   f"{MATCHED8['kinship']['n']:,} pairs): mean {MATCHED8['kinship']['mean']:+.4f}, "
   f"95th percentile {MATCHED8['kinship']['p95']:+.4f}, 99th {MATCHED8['kinship']['p99']:+.4f}, "
   f"maximum {MATCHED8['kinship']['max']:+.4f}.")
@@ -1715,29 +1792,29 @@ if _hi_pairs:
 _verdict_kin = ('no KI pair reaches a relatedness consistent with first-order kinship'
                 if KI_KIN['n_above_0p25_relatedness'] == 0 else
                 f"{KI_KIN['n_above_0p25_relatedness']} KI pair(s) exceed a relatedness of 0.25")
-A(f"- **Verdict:** {_verdict_kin} ({KI_KIN['n_above_0p125_relatedness']} of 28 pairs exceed 0.125, the "
-  f"nominal second-order threshold). The claim should be stated against the matched-n null shown above "
-  f"rather than against a theoretical threshold, because within-sample allele frequencies at n = 8 shift "
+A(f"- **Summary:** {_verdict_kin} ({KI_KIN['n_above_0p125_relatedness']} of 28 pairs exceed 0.125, the "
+  f"nominal second-order threshold). Pairs are compared with the matched-n null shown above "
+  f"rather than a theoretical threshold, because within-sample allele frequencies at n = 8 shift "
   f"the whole distribution downward by construction.\n")
 
-A('\n## 9. Proportion of polymorphic loci — replacement metric\n')
-A('The submitted metric ("3,318 of 22,054 input loci, ~15%") is deleted: the denominator was the '
+A('\n## 9. Proportion of polymorphic loci\n')
+A('The metric of the first submission ("3,318 of 22,054 input loci, ~15%") is not used: its denominator was the '
   'unfiltered panel, singletons were weighted like intermediate-frequency sites, and n = 8 makes an '
-  'unobserved alternate allele unremarkable. Three replacement statements, in order:\n')
+  'unobserved alternate allele unremarkable. Three measures are used instead:\n')
 A(f"**(1) On the filtered joint set**, for all eleven populations (denominator {NL:,}):\n")
 A('| Population | n | Polymorphic loci | % |')
 A('|---|---|---|---|')
 for p in sorted(POPS_ORDER, key=lambda x: -DIVJ[x]['n_polymorphic']):
     A(f"| {p} | {DIVJ[p]['n']} | {DIVJ[p]['n_polymorphic']:,} | {100*DIVJ[p]['prop_polymorphic']:.1f}% |")
-A(f"\n**(2) Sample-size matched at n = 8** (200 draws; this is the number for the abstract):\n")
+A(f"\n**(2) Sample-size matched at n = 8** (200 draws):\n")
 A('| Population | Polymorphic loci at n = 8 (mean ± SD) | KI as % of this | KI deficit |')
 A('|---|---|---|---|')
-for p in BIG_POPS:
+for p in MATCH_POPS:
     e = POLY_MATCH['mainland_at_n8'][p]
     A(f"| {p} | {e['n_poly_mean']:.0f} ± {e['n_poly_sd']:.0f} | {e['KI_pct_of_this']:.1f}% | "
       f"{e['KI_deficit_pct']:.1f}% |")
 A(f"| **KI (observed, n = 8)** | **{DIVJ['KI']['n_polymorphic']:,}** | — | — |")
-A(f"\nAgainst the mean of the six matched mainland samples ({m8:.0f} loci), KI retains "
+A(f"\nAgainst the mean of the {len(MATCH_POPS)} matched mainland samples ({m8:.0f} loci), KI retains "
   f"{POLY_MATCH['KI_pct_of_mainland_mean_at_n8']:.1f}% — a sample-size-controlled deficit of "
   f"**{POLY_MATCH['KI_deficit_vs_mainland_mean_at_n8_pct']:.1f}%**.\n")
 A(f"**(3) Rarefied allelic richness at g = 16 gene copies** (the properly standardised metric): "
@@ -1757,7 +1834,7 @@ A(f"| **A. KI** | 8 | {SFS['KI']['n_polymorphic']:,} | **{SFS['KI']['mean_folded
   f"{SFS['KI']['median_folded_maf']:.4f} |")
 A(f"| B. Ovens, full (legacy comparison) | 19 | {SFS['OVENS_full']['n_polymorphic']:,} | "
   f"{SFS['OVENS_full']['mean_folded_maf']:.4f} | {SFS['OVENS_full']['median_folded_maf']:.4f} |")
-for p in ['OVENS', 'SNOWY', 'THREDBO', 'TENTERFIELD']:
+for p in SFS_POPS:
     e = SFS[f'{p}_rarefied_n8']
     tag = '**C. ' + p + ', rarefied to n = 8**' if p == 'OVENS' else f'C. {p}, rarefied to n = 8'
     A(f"| {tag} | 8 | {e['n_polymorphic_mean']:.0f} ± {e['n_polymorphic_sd']:.0f} | "
@@ -1785,10 +1862,10 @@ A(f"- **Legacy test (A vs B, unmatched n):** KS D = {lg['KS_D']:.3f}, p = {lg['K
   f"**{pr['pct_of_lega' + 'cy_gap_that_is_sample_size_artefact']:.0f}% of this gap is arithmetic**, not "
   f"biological (the unmatched gap is {pr['legacy_difference_unmatched']:+.4f}; the matched gap is "
   f"{pr['difference']:+.4f}).")
-A(f"- **Reviewer 1's hypothesis (A vs D):** KS D = {hy['KS_D']:.3f}, p = {hy['KS_p']:.3g}; KI mean folded "
+A(f"- **Locus-matching test (A vs D):** KS D = {hy['KS_D']:.3f}, p = {hy['KS_p']:.3g}; KI mean folded "
   f"MAF on all final loci {hy['KI_all_mean']:.4f} versus {hy['KI_old_subset_mean']:.4f} on the old-rule "
   f"subset.")
-A(f"\n**Verdict.** {SFS['verdict']}\n")
+A(f"\n**Summary.** {SFS['verdict']}\n")
 
 A('\n## 11. MAF / MAC sensitivity\n')
 A('Thresholds applied symmetrically across the joint 222-sample panel, never within KI alone.\n')
@@ -1803,12 +1880,11 @@ A('\nAbsolute H_E rises steeply as rare variants are removed, but the KI:mainlan
   'within a few percentage points and KI remains the lowest population under every threshold.\n')
 
 A('\n## 12. Rarefaction\n')
-A('200 subsamples without replacement at n = 5, 8, 10, 15 and 20 from each of the six populations with '
-  'n >= 19 (seed 42).\n')
+A(f'200 subsamples without replacement at n = 5, 8, 10, 15 and 20 (where n allows) from each of {MATCH_LABEL} (seed 42).\n')
 A('| Population | n (full) | H_E full | H_E at n=8 | % of full | H_O at n=8 | F_IS at n=8 | '
   'Polymorphic at n=8 | A_r(16) at n=8 |')
 A('|---|---|---|---|---|---|---|---|---|')
-for p in BIG_POPS:
+for p in MATCH_POPS:
     e = RAR['by_pop'][p]; n8 = e['n8']
     ar8 = n8['Ar_g16_mean']
     A(f"| {p} | {e['n_full']} | {e['full']['He']:.4f} | {n8['He_mean']:.4f} ± {n8['He_sd']:.4f} | "

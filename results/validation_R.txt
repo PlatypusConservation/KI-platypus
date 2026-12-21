@@ -1,0 +1,31 @@
+validate_in_R.R  run 2026-12-04 06:09:42  R version 4.5.2 (2025-10-31 ucrt)
+hierfstat 0.5.11; adegenet 2.1.11; StAMPP 1.6.3
+Data: 222 individuals x 3453 loci; 11 populations; no missing genotypes
+
+hierfstat::basic.stats ...
+  [PASS] Ho (per population)                hierfstat basic.stats          n =  11   max |R - Python| = 9.15e-12
+  [PASS] F_IS WC84 (per population)         hierfstat basic.stats          n =  11   max |R - Python| = 6.28e-11
+
+adegenet::Hs ...
+  [PASS] He, 2pq (per population)           adegenet Hs                    n =  11   max |R - Python| = 9.71e-17
+  [PASS] He, unbiased (per population)      adegenet Hs x 2n/(2n-1)        n =  11   max |R - Python| = 8.33e-17
+  [PASS] Polymorphic loci (per population)  base R count                   n =  11   max |R - Python| = 0
+
+hierfstat::allelic.richness (min.n = 16) ...
+  dropped (fewer than 16 gene copies): EUCUMBENE_ABOVE, MITTA_BELOW; kept 9 of 11 populations
+  [PASS] Allelic richness g = 16            hierfstat allelic.richness     n =   9   max |R - Python| = 6.66e-15
+
+hierfstat::pairwise.WCfst (slow) ...
+  [PASS] Pairwise F_ST WC84 (55 pairs)      hierfstat pairwise.WCfst       n =  55   max |R - Python| = 5.55e-17
+
+StAMPP::stamppFst (slow) ...
+  [PASS] Pairwise F_ST WC84 (55 pairs)      StAMPP stamppFst               n =  55   max |R - Python| = 8.33e-17
+
+PCA (prcomp on the Patterson-scaled matrix) ...
+  [PASS] PCA variance explained, PC1-PC4 (%) stats prcomp                   n =   4   max |R - Python| = 5.33e-15
+  loci used in PCA: 3453 of 3453 (dropped 0 monomorphic)
+  [PASS] PCA scores PC1 (222 animals)       stats prcomp                   n = 222   max |R - Python| = 1.19e-13
+  [PASS] PCA scores PC2 (222 animals)       stats prcomp                   n = 222   max |R - Python| = 1.21e-13
+  [PASS] PCA scores PC3 (222 animals)       stats prcomp                   n = 222   max |R - Python| = 7.11e-14
+
+12 of 12 checks passed (tolerance 1e-06).

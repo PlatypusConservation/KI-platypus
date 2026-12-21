@@ -13,7 +13,7 @@ and code/), or give that folder as the single argument.  It needs nothing but
 the files in this deposit: no DArT report, no network, no R.
 
 Inputs
-    data/genotypes_filtered_4002x222.csv
+    data/genotypes_filtered_3453x222.csv
     data/samples_analysed_222.csv
 Checked against
     data/diversity_by_population.csv
@@ -48,7 +48,7 @@ DATA = os.path.join(ROOT, 'data')
 RES = os.path.join(ROOT, 'results')
 
 FAILURES = []
-NL = 4002
+NL = 3453
 POPS_ORDER = ['KI', 'EUCUMBENE_ABOVE', 'EUCUMBENE_BELOW', 'MITTA_ABOVE', 'MITTA_BELOW',
               'OVENS', 'SEVERN_ABOVE', 'SEVERN_BELOW', 'SNOWY', 'TENTERFIELD', 'THREDBO']
 
@@ -69,13 +69,13 @@ def hard(name, ok, detail):
 
 # --------------------------------------------------------------- load
 print('loading the deposited matrix')
-GT = pd.read_csv(os.path.join(DATA, 'genotypes_filtered_4002x222.csv'))
+GT = pd.read_csv(os.path.join(DATA, 'genotypes_filtered_3453x222.csv'))
 SAMP = pd.read_csv(os.path.join(DATA, 'samples_analysed_222.csv'))
 
 sample_cols = [c for c in GT.columns if c != 'AlleleID']
 G = GT[sample_cols].to_numpy(dtype=np.int8)          # loci x individuals
 
-hard('matrix shape 4,002 loci x 222 individuals', G.shape == (NL, 222), f'{G.shape}')
+hard('matrix shape 3,453 loci x 222 individuals', G.shape == (NL, 222), f'{G.shape}')
 hard('no missing genotypes', int(np.isnan(GT[sample_cols].to_numpy(float)).sum()) == 0
      and bool(((G >= 0) & (G <= 2)).all()), 'every cell is 0, 1 or 2')
 hard('sample columns match samples_analysed_222.csv',
@@ -256,9 +256,9 @@ report('Ovens full-sample (n = 19) mean folded MAF',
 print('\nabstract and Table 1 headline values')
 he = {p: float(ST[p]['He_unb'].mean()) for p in POPS_ORDER}
 ml_mean = float(np.mean([he[p] for p in POPS_ORDER if p != 'KI']))
-hard('KI H_E = 0.0954', abs(he['KI'] - 0.0954) < 5e-5, f'{he["KI"]:.4f}')
-hard('KI H_E is 86.5% of the mainland mean',
-     abs(100.0 * he['KI'] / ml_mean - 86.5) < 0.05,
+hard('KI H_E = 0.1080', abs(he['KI'] - 0.1080) < 5e-5, f'{he["KI"]:.4f}')
+hard('KI H_E is 84.5% of the mainland mean',
+     abs(100.0 * he['KI'] / ml_mean - 84.5) < 0.05,
      f'{100.0 * he["KI"] / ml_mean:.1f}% of {ml_mean:.4f}')
 hard('KI is the lowest of the eleven populations for H_E',
      min(he, key=he.get) == 'KI', f'lowest = {min(he, key=he.get)}')
@@ -274,13 +274,13 @@ for p in POPS_ORDER:
         continue
     key = ('KI', p) if ('KI', p) in FST.index else (p, 'KI')
     kifst[p] = float(FST.loc[key, 'Fst_WC'])
-hard('KI F_ST range 0.147-0.264, mean 0.191',
-     abs(min(kifst.values()) - 0.1468) < 5e-4 and abs(max(kifst.values()) - 0.2637) < 5e-4
-     and abs(np.mean(list(kifst.values())) - 0.1911) < 5e-4,
+hard('KI F_ST range 0.137-0.255, mean 0.182',
+     abs(min(kifst.values()) - 0.1367) < 5e-4 and abs(max(kifst.values()) - 0.2552) < 5e-4
+     and abs(np.mean(list(kifst.values())) - 0.1818) < 5e-4,
      f'{min(kifst.values()):.4f} ({min(kifst, key=kifst.get)}) to {max(kifst.values()):.4f} '
      f'({max(kifst, key=kifst.get)}), mean {np.mean(list(kifst.values())):.4f}')
 fis_ki = float(ST['KI']['b'].sum() / (ST['KI']['b'] + ST['KI']['c']).sum())
-hard('KI F_IS = -0.0385', abs(fis_ki + 0.0385) < 5e-5, f'{fis_ki:+.4f}')
+hard('KI F_IS = -0.0165', abs(fis_ki - (-0.0165)) < 5e-5, f'{fis_ki:+.4f}')
 
 # --------------------------------------------------------------- verdict
 print()

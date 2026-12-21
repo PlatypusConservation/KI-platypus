@@ -11,43 +11,43 @@
   "fixed_allelic_difference_KI_vs_mainland": 86
  },
  "final_filtered_set": {
-  "n_loci": 4002,
-  "polymorphic_in_DPla19-4171_order": 3420,
-  "polymorphic_in_DPla24-9425_order": 3704,
-  "monomorphic_in_4171_but_polymorphic_in_9425": 581,
-  "monomorphic_in_9425_but_polymorphic_in_4171": 297,
-  "monomorphic_in_both_orders": 1,
-  "monomorphic_in_Mijangos214_but_polymorphic_in_KI8": 57,
-  "polymorphic_in_Mijangos214_but_monomorphic_in_KI8": 2366,
-  "fixed_allelic_difference_KI_vs_mainland": 2
+  "n_loci": 3453,
+  "polymorphic_in_DPla19-4171_order": 3410,
+  "polymorphic_in_DPla24-9425_order": 3160,
+  "monomorphic_in_4171_but_polymorphic_in_9425": 43,
+  "monomorphic_in_9425_but_polymorphic_in_4171": 293,
+  "monomorphic_in_both_orders": 0,
+  "monomorphic_in_Mijangos214_but_polymorphic_in_KI8": 43,
+  "polymorphic_in_Mijangos214_but_monomorphic_in_KI8": 2365,
+  "fixed_allelic_difference_KI_vs_mainland": 0
  },
  "final_set_retained_by_old_cloneid_rule": {
-  "n_loci": 2953,
-  "polymorphic_in_DPla19-4171_order": 2940,
-  "polymorphic_in_DPla24-9425_order": 2674,
-  "monomorphic_in_4171_but_polymorphic_in_9425": 13,
-  "monomorphic_in_9425_but_polymorphic_in_4171": 279,
+  "n_loci": 2938,
+  "polymorphic_in_DPla19-4171_order": 2938,
+  "polymorphic_in_DPla24-9425_order": 2661,
+  "monomorphic_in_4171_but_polymorphic_in_9425": 0,
+  "monomorphic_in_9425_but_polymorphic_in_4171": 277,
   "monomorphic_in_both_orders": 0,
-  "monomorphic_in_Mijangos214_but_polymorphic_in_KI8": 1,
+  "monomorphic_in_Mijangos214_but_polymorphic_in_KI8": 0,
   "polymorphic_in_Mijangos214_but_monomorphic_in_KI8": 2029,
   "fixed_allelic_difference_KI_vs_mainland": 0
  },
  "final_set_lost_by_old_cloneid_rule": {
-  "n_loci": 1049,
-  "polymorphic_in_DPla19-4171_order": 480,
-  "polymorphic_in_DPla24-9425_order": 1030,
-  "monomorphic_in_4171_but_polymorphic_in_9425": 568,
-  "monomorphic_in_9425_but_polymorphic_in_4171": 18,
-  "monomorphic_in_both_orders": 1,
-  "monomorphic_in_Mijangos214_but_polymorphic_in_KI8": 56,
-  "polymorphic_in_Mijangos214_but_monomorphic_in_KI8": 337,
-  "fixed_allelic_difference_KI_vs_mainland": 2
+  "n_loci": 515,
+  "polymorphic_in_DPla19-4171_order": 472,
+  "polymorphic_in_DPla24-9425_order": 499,
+  "monomorphic_in_4171_but_polymorphic_in_9425": 43,
+  "monomorphic_in_9425_but_polymorphic_in_4171": 16,
+  "monomorphic_in_both_orders": 0,
+  "monomorphic_in_Mijangos214_but_polymorphic_in_KI8": 43,
+  "polymorphic_in_Mijangos214_but_monomorphic_in_KI8": 336,
+  "fixed_allelic_difference_KI_vs_mainland": 0
  },
  "pct_of_class_that_the_old_rule_would_have_dropped": {
-  "monomorphic_in_4171_but_polymorphic_in_9425": 97.76247848537005,
-  "monomorphic_in_9425_but_polymorphic_in_4171": 6.0606060606060606,
-  "monomorphic_in_Mijangos214_but_polymorphic_in_KI8": 98.24561403508773,
-  "fixed_allelic_difference_KI_vs_mainland": 100.0
+  "monomorphic_in_4171_but_polymorphic_in_9425": 100.0,
+  "monomorphic_in_9425_but_polymorphic_in_4171": 5.460750853242321,
+  "monomorphic_in_Mijangos214_but_polymorphic_in_KI8": 100.0,
+  "fixed_allelic_difference_KI_vs_mainland": null
  },
  "statement": "Because both DArT orders were called in a single pipeline run, loci that are monomorphic within one order and loci that are fixed differences between KI and the mainland are present in the matrix and are retained by the revised pipeline. Under the CloneID-matching rule used in the submitted analysis a substantial fraction of exactly these classes was discarded."
 }

@@ -112,6 +112,17 @@
   "expected": "each duplicated ID retained at most once (only the DPla19-4171 copy)",
   "passed": true
  },
+ "order_control_snowy_34": {
+  "value": [
+   56,
+   34
+  ],
+  "expected": [
+   56,
+   34
+  ],
+  "passed": true
+ },
  "sexset_size_10": {
   "value": [
    "NC_041749.1",
@@ -144,7 +155,7 @@
   "passed": true
  },
  "final_locus_count_2500_6000": {
-  "value": 4002,
+  "value": 3453,
   "expected": "2500..6000",
   "passed": true
  },

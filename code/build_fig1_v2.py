@@ -4,7 +4,7 @@ build_fig1_v2.py
 ================
 Rebuilds Figure 1 (two-panel study-area map) of the Kangaroo Island platypus
 conservation-genomics manuscript in the house style used by
-build_revision_figures_v2.py for Figures 2-4.
+build_figures.py for Figures 2-4.
 
 Panel (a)  south-eastern Australia: the Kangaroo Island recipient population
            (plotted at the mean of the panel-(b) capture sites, i.e. on the
@@ -15,6 +15,8 @@ Panel (a)  south-eastern Australia: the Kangaroo Island recipient population
 Panel (b)  the Rocky River, Flinders Chase National Park, with the four sites
            at which the eight genotyped individuals were captured; marker area
            is proportional to the number of individuals caught at the site.
+           Sites are plotted rounded to 0.01 degrees (about 1 km); the platypus
+           is listed Endangered in South Australia.
 
 House style (differences from the original build_fig1_final.py):
   * no titles, no sub-headings, no year text anywhere in the figure;
@@ -49,11 +51,12 @@ from matplotlib.collections import PolyCollection, LineCollection
 from matplotlib.lines import Line2D
 
 # --------------------------------------------------------------------- paths
-UP   = Path("/mnt/user-data/uploads")
+ROOT = Path(__file__).resolve().parents[1]
+UP   = Path(os.environ.get("KI_GIS_ROOT", ROOT / "raw"))   # GIS layers and survey files, not distributed
 GIS  = UP / "GIS DATA"
 KI   = UP / "Kangaroo Island"
 GEN  = KI / "Genetics"
-OUT  = Path("/mnt/user-data/outputs")
+OUT  = Path(os.environ.get("KI_FIGS", ROOT / "figures"))
 OUT.mkdir(parents=True, exist_ok=True)
 os.environ.setdefault("MPLCONFIGDIR", "/tmp/mplcache")
 Path(os.environ["MPLCONFIGDIR"]).mkdir(parents=True, exist_ok=True)
@@ -128,10 +131,12 @@ fld = [f[0] for f in sv.fields[1:]]
 cap = [dict(zip(fld, list(rec))) for rec in sv.iterRecords()]
 cap = [c for c in cap if int(c.get("Platypus21") or 0) > 0]
 cap.sort(key=lambda c: -int(c["Platypus21"]))
-cap_lon = [c["Long"] for c in cap]
-cap_lat = [c["Lat"] for c in cap]
+# Rounded to 0.01 degrees (about 1 km) before plotting; finer positions are not released.
+cap_lon = [round(float(c["Long"]), 2) for c in cap]
+cap_lat = [round(float(c["Lat"]), 2) for c in cap]
 cap_n   = [int(c["Platypus21"]) for c in cap]
 assert sum(cap_n) == 8 and len(cap_n) == 4, (cap_n,)
+assert len(set(zip(cap_lon, cap_lat))) == 4, "rounded sites must stay distinct"
 
 # The Kangaroo Island recipient population is marked in panel (a) at the mean
 # of those capture sites - the Rocky River, Flinders Chase, at the western end
@@ -333,9 +338,9 @@ for stem in ("Figure_1_study_area",):
     fig.savefig(OUT / f"{stem}.pdf", bbox_inches=None, facecolor="white")
 plt.close(fig)
 
-print("capture sites (Platypus21 > 0):")
-for c, n in zip(cap, cap_n):
-    print(f"  {c['Site']:>5}  {c['SiteName']:<9}  lat {c['Lat']:.6f}  "
-          f"lon {c['Long']:.6f}  n = {n}")
+print("capture sites (Platypus21 > 0), rounded to 0.01 degrees:")
+for c, lat, lon, n in zip(cap, cap_lat, cap_lon, cap_n):
+    print(f"  {c['Site']:>5}  {c['SiteName']:<9}  lat {lat:.2f}  "
+          f"lon {lon:.2f}  n = {n}")
 print(f"  total {sum(cap_n)} individuals across {len(cap_n)} sites")
 print("wrote Figure_1_study_area.png / .pdf")

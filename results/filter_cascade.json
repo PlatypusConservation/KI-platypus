@@ -75,6 +75,19 @@
    "name": "one SNP per CloneID",
    "standalone": null,
    "cumulative": 4002
+  },
+  {
+   "name": "polymorphic across the 222 animals",
+   "standalone": null,
+   "cumulative": 3473,
+   "removed": 529
+  },
+  {
+   "name": "order screen (Snowy River 2019 vs 2024 allele counts, Bonferroni)",
+   "standalone": null,
+   "cumulative": 3453,
+   "removed": 20,
+   "alpha": 1.4396775122372589e-05
   }
  ],
  "sexchrom": {
@@ -96,8 +109,8 @@
   "data_driven_candidates_on_autosomal_scaffolds": 40,
   "data_driven_candidates_in_final_set": 8,
   "sensitivity_drop_unanchored": {
-   "final_loci": 3982,
-   "max_He_shift": 0.00031423109293014784
+   "final_loci": 3441,
+   "max_He_shift": 0.0002925095831684821
   }
  },
  "hwe": {
@@ -105,32 +118,63 @@
   "removed": 3,
   "alpha": 2.0017615501641445e-06,
   "sensitivity_joint_bonferroni_removed": 288,
-  "sensitivity_joint_final_loci": 3727
+  "sensitivity_joint_final_loci": 3181
  },
  "secondary_rule": "max CallRate, then max AvgPIC, then lowest row index",
- "final_loci": 4002,
- "final_loci_polymorphic": 3473,
- "final_loci_monomorphic_in_222": 529,
+ "order_screen": {
+  "applied": true,
+  "control": "Snowy River, 56 animals DPla19-4171 vs 34 DPla24-9425",
+  "test": "2 x 2 allele-count chi-square, Bonferroni over loci tested",
+  "removed": 20,
+  "alpha": 1.4396775122372589e-05,
+  "removed_alleleids": [
+   "64974872|F|0-30:A>G-30:A>G",
+   "64975180|F|0-50:C>G-50:C>G",
+   "64985655|F|0-67:C>G-67:C>G",
+   "64977651|F|0-47:C>G-47:C>G",
+   "64983830|F|0-66:C>G-66:C>G",
+   "64983385|F|0-6:C>G-6:C>G",
+   "64983644|F|0-57:C>T-57:C>T",
+   "64988372|F|0-64:C>G-64:C>G",
+   "45058578|F|0-53:C>G-53:C>G",
+   "100053016|F|0-56:A>C-56:A>C",
+   "64974862|F|0-29:C>T-29:C>T",
+   "64989088|F|0-41:C>G-41:C>G",
+   "45056898|F|0-38:C>G-38:C>G",
+   "45056148|F|0-62:C>G-62:C>G",
+   "64976463|F|0-40:C>G-40:C>G",
+   "45069877|F|0-27:T>C-27:T>C",
+   "64988235|F|0-57:C>A-57:C>A",
+   "64987548|F|0-65:A>C-65:A>C",
+   "100088757|F|0-42:C>G-42:C>G",
+   "45069731|F|0-28:T>A-28:T>A"
+  ],
+  "sensitivity_joint_removed": 17,
+  "sensitivity_drop_unanchored_removed": 20
+ },
+ "final_loci": 3453,
+ "final_loci_polymorphic": 3453,
+ "final_loci_monomorphic_in_222": 0,
  "callrate_sensitivity": {
   "1.00": {
-   "final_loci": 4002,
-   "polymorphic": 3473
+   "final_loci": 3453,
+   "polymorphic": 3453
   },
   "0.99": {
-   "final_loci": 5314,
-   "polymorphic": 4303
+   "final_loci": 4399,
+   "polymorphic": 4399
   },
   "0.98": {
-   "final_loci": 5855,
-   "polymorphic": 4555
+   "final_loci": 4714,
+   "polymorphic": 4714
   },
   "0.95": {
-   "final_loci": 6985,
-   "polymorphic": 4989
+   "final_loci": 5277,
+   "polymorphic": 5277
   },
   "0.90": {
-   "final_loci": 8026,
-   "polymorphic": 5475
+   "final_loci": 5670,
+   "polymorphic": 5670
   }
  },
  "encoding_check_max_abs_diff": {

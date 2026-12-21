@@ -1,0 +1,13 @@
+"statistic","comparison","n_values","max_abs_diff","pass"
+"Ho (per population)","hierfstat basic.stats",11,9.15148512525832e-12,TRUE
+"F_IS WC84 (per population)","hierfstat basic.stats",11,6.28444614056423e-11,TRUE
+"He, 2pq (per population)","adegenet Hs",11,9.71445146547012e-17,TRUE
+"He, unbiased (per population)","adegenet Hs x 2n/(2n-1)",11,8.32667268468867e-17,TRUE
+"Polymorphic loci (per population)","base R count",11,0,TRUE
+"Allelic richness g = 16","hierfstat allelic.richness",9,6.66133814775094e-15,TRUE
+"Pairwise F_ST WC84 (55 pairs)","hierfstat pairwise.WCfst",55,5.55111512312578e-17,TRUE
+"Pairwise F_ST WC84 (55 pairs)","StAMPP stamppFst",55,8.32667268468867e-17,TRUE
+"PCA variance explained, PC1-PC4 (%)","stats prcomp",4,5.32907051820075e-15,TRUE
+"PCA scores PC1 (222 animals)","stats prcomp",222,1.19015908239817e-13,TRUE
+"PCA scores PC2 (222 animals)","stats prcomp",222,1.20792265079217e-13,TRUE
+"PCA scores PC3 (222 animals)","stats prcomp",222,7.105427357601e-14,TRUE

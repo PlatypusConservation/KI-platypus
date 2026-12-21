@@ -1,11 +1,6 @@
 # Citation File Format 1.2.0 -- https://citation-file-format.github.io
 #
-# doi: below is the Zenodo CONCEPT DOI, which resolves to the latest version.
-# date-released: the day v1.0.0 was cut.
-# Still to add: "orcid: https://orcid.org/0000-0000-0000-0000" under each author who
-# has one. The field is left out rather than left blank, because an empty orcid fails
-# CFF validation.
-# Validate with:  pip install cffconvert && cffconvert --validate
+# doi: below is the Zenodo concept DOI, which resolves to the latest version.
 
 cff-version: 1.2.0
 message: >-
@@ -16,18 +11,20 @@ title: >-
   Code and data for "Drifting alone: genome-wide diversity in the isolated,
   introduced Kangaroo Island platypus (Ornithorhynchus anatinus)"
 abstract: >-
-  The filtered 4,002-SNP by 222-individual DArTseq genotype matrix, the locus
+  The filtered 3,453-SNP by 222-individual DArTseq genotype matrix, the locus
   and sample metadata, the complete result tables and the figures for a
   conservation-genomics assessment of the introduced Kangaroo Island platypus
-  population, together with the single Python pipeline that produces them from
-  the co-processed DArT report. The full 22,054-locus by 376-sample co-processed
-  report and the raw reads are not included: 218 of those samples belong to
-  Mijangos et al. (2022) and redistributing them needs the data owners'
-  permission. They are available from the corresponding author subject to that
+  population, together with the Python pipeline that produces them from the
+  co-processed DArT report, the sensitivity checks, the source ranking for
+  genetic reinforcement and a recomputation in R. The full
+  22,054-locus by 376-sample co-processed report and the raw reads are not
+  included: 218 of those samples belong to Mijangos et al. (2022) and 150 to
+  other studies sequenced in the same 2024 order, and redistributing them needs
+  the data owners' permission. They are available from the corresponding author subject to that
   permission.
 type: software
-version: 1.0.0
-date-released: '2026-09-30'
+version: 2.0.0
+date-released: '2026-12-21'
 doi: 10.5281/zenodo.23052692
 license:
   - MIT
@@ -83,7 +80,7 @@ preferred-citation:
     Island platypus (Ornithorhynchus anatinus)
   journal: Conservation Genetics
   year: 2026
-  notes: In revision at the time of this release; update volume, pages and DOI on acceptance.
+  notes: In revision at the time of this release.
   authors:
     - family-names: Bino
       given-names: Gilad
@@ -117,8 +114,9 @@ references:
     doi: 10.5281/zenodo.7039778
     year: 2022
     notes: >-
-      The mainland Murray-Darling genotypes (DArT order DPla19-4171) analysed
-      alongside the Kangaroo Island samples. Not redistributed here.
+      The mainland genotypes from the Murray–Darling Basin and the Snowy River
+      system (DArT order DPla19-4171) analysed with the Kangaroo Island samples.
+      Not redistributed here.
     authors:
       - family-names: Mijangos
         given-names: Jose Luis
